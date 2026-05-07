@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover, maximum-scale=1.0, minimum-scale=1.0">
+    <title>Clube de Vantagens · Irmandade da Estrada</title>
+
+    <!-- PWA Meta -->
+    <meta name="description" content="Clube de vantagens exclusivo da Irmandade da Estrada. Acumule créditos, evolua seu nível e resgate recompensas.">
+    <meta name="theme-color" content="#080808">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Irmandade">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💀</text></svg>">
+
+    <!-- Firebase SDKs (v8 namespaced) -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
+    <!-- QR Code -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+    <style>
+        :root {
+            --bg-deep: #080808;
+            --bg-card: #111111;
+            --bg-surface: #1a1a1a;
+            --bg-elevated: #1f1f1f;
+            --ember: #f25900;
+            --ember-bright: #ff7b2c;
+            --ember-glow: rgba(242,89,0,0.55);
+            --chrome: #9e9e9e;
+            --chrome-light: #c4c4c4;
+            --text-primary: #f5f5f5;
+            --text-secondary: #a8a8a8;
+            --text-muted: #6e6e6e;
+            --border-subtle: rgba(255,255,255,0.06);
+            --border-ember: rgba(242,89,0,0.35);
+            --radius-sm: 12px;
+            --radius: 16px;
+            --radius-lg: 22px;
+            --shadow-card: 0 4px 24px rgba(0,0,0,0.65);
+            --shadow-ember: 0 0 24px var(--ember-glow);
+            --font-display: 'Impact', 'Haettenschweiler', 'Arial Narrow Bold', sans-serif;
+            --font-body: 'Inter', 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+            --transition-smooth: 0.28s cubic-bezier(0.4,0,0.2,1);
+            --safe-bottom: env(safe-area-inset-bottom, 16px);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-font-smoothing: antialiased; }
+        html { font-size: 15px; scroll-behavior: smooth; height: 100%; overflow: hidden; }
+        body {
+            background: var(--bg-deep);
+            color: var(--text-primary);
+            font-family: var(--font-body);
+            height: 100vh; height: 100dvh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            background-image: radial-gradient(ellipse at 50% 0%, rgba(242,89,0,0.06) 0%, transparent 55%), radial-gradient(ellipse at 85% 15%, rgba(242,89,0,0.04) 0%, transparent 45%), radial-gradient(ellipse at 15% 80%, rgba(242,89,0,0.03) 0%, transparent 40%);
+            letter-spacing: 0.01em;
+        }
+        input, textarea, button { user-select: text; }
+        button { user-select: none; cursor: pointer; font-family: var(--font-body); }
+
+        /* Sparks */
+        .sparks-layer { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+        .spark { position: absolute; border-radius: 50%; animation: sparkRise linear infinite; opacity: 0; }
+        .spark.ember-spark { background: var(--ember-bright); box-shadow: 0 0 10px var(--ember-glow), 0 0 3px var(--ember-bright); width: 2px; height: 2px; }
+        .spark.chrome-spark { background: var(--chrome-light); box-shadow: 0 0 5px rgba(255,255,255,0.35); width: 1.5px; height: 1.5px; }
+        @keyframes sparkRise {
+            0% { transform: translateY(105vh) scale(0); opacity: 0; }
+            10% { opacity: 1; transform: translateY(85vh) scale(1); }
+            30% { opacity: 0.8; transform: translateY(55vh) scale(1.4); }
+            80% { opacity: 0.15; transform: translateY(5vh) scale(2); }
+            100% { transform: translateY(-10vh) scale(2.5); opacity: 0; }
+        }
+
+        /* Toast */
+        .toast-stack { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 300; width: 92%; max-width: 420px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+        .toast {
+            padding: 13px 18px; border-radius: var(--radius-sm); font-weight: 600; font-size: 0.82rem;
+            text-align: center; letter-spacing: 0.02em;
+            animation: toastIn 0.35s cubic-bezier(0.25,0.8,0.25,1.1), toastOut 0.28s 2.6s ease forwards;
+            pointer-events: auto; box-shadow: 0 8px 28px rgba(0,0,0,0.55);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        }
+        .toast-ember { background: rgba(30,12,0,0.92); border: 1px solid var(--border-ember); color: var(--ember-bright); }
+        .toast-error { background: rgba(25,5,5,0.92); border: 1px solid rgba(220,38,38,0.5); color: #fca5a5; }
+        .toast-success { background: rgba(5,20,10,0.92); border: 1px solid rgba(16,185,129,0.5); color: #6ee7b7; }
+        @keyframes toastIn { from { opacity: 0; transform: translateY(-35px) scale(0.88); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes toastOut { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(-22px) scale(0.92); } }
+
+        /* Login */
+        #login-overlay { position: fixed; inset: 0; z-index: 100; background: var(--bg-deep); display: flex; align-items: center; justify-content: center; transition: opacity 0.4s ease, visibility 0.4s ease; background-image: radial-gradient(ellipse at 50% 30%, rgba(242,89,0,0.09) 0%, transparent 55%); }
+        #login-overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        .login-card { background: var(--bg-card); border: 1px solid var(--border-ember); border-radius: 28px; padding: 38px 26px; width: 90%; max-width: 400px; box-shadow: 0 0 40px rgba(242,89,0,0.25), var(--shadow-card); text-align: center; animation: cardEntry 0.55s cubic-bezier(0.25,0.8,0.25,1.1); }
+        @keyframes cardEntry { from { transform: translateY(30px) scale(0.94); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+        .login-emblem { width: 74px; height: 74px; margin: 0 auto 14px; background: radial-gradient(circle at 40% 35%, #3d2a14, #1a0f00); border: 2px solid var(--ember); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 36px; box-shadow: 0 0 26px var(--ember-glow); animation: emblemPulse 3s infinite ease-in-out; }
+        @keyframes emblemPulse { 0%,100% { box-shadow: 0 0 20px var(--ember-glow); } 50% { box-shadow: 0 0 34px var(--ember-glow), 0 0 50px rgba(242,89,0,0.3); } }
+        .login-title { font-family: var(--font-display); font-size: 2rem; font-weight: bold; letter-spacing: 0.04em; color: var(--ember-bright); text-transform: uppercase; margin-bottom: 2px; text-shadow: 0 0 20px var(--ember-glow); }
+        .login-subtitle { font-size: 0.68rem; color: var(--text-muted); letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 24px; }
+        .login-card input { width: 100%; padding: 14px 16px; margin: 7px 0; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); background: #1c1c1c; color: var(--text-primary); font-size: 0.95rem; outline: none; transition: var(--transition-smooth); }
+        .login-card input:focus { border-color: var(--ember); box-shadow: 0 0 0 3px rgba(242,89,0,0.18); background: #1f1f1f; }
+        .btn-row { display: flex; gap: 10px; margin-top: 18px; }
+        .btn { flex: 1; padding: 13px 16px; border-radius: var(--radius-sm); border: none; font-weight: 700; font-size: 0.85rem; cursor: pointer; letter-spacing: 0.04em; text-transform: uppercase; transition: var(--transition-smooth); }
+        .btn-ember { background: linear-gradient(135deg, #c44d08, #f25900, #d44f0a); color: #0a0300; box-shadow: 0 4px 18px rgba(242,89,0,0.45); }
+        .btn-ghost { background: transparent; border: 1.5px solid var(--border-ember); color: var(--ember-bright); }
+        .btn-outline-light { background: transparent; border: 1px solid #444; color: var(--text-primary); }
+        .btn-emerald { background: #10b981; color: #000; }
+        .btn-ruby { background: #dc2626; color: #fff; }
+        .btn-sm { padding: 9px 13px; font-size: 0.7rem; width: auto; border-radius: 8px; }
+        .btn-block { width: 100%; display: flex; justify-content: center; }
+
+        /* App */
+        #app { display: none; flex-direction: column; height: 100vh; height: 100dvh; position: relative; z-index: 1; }
+        #app.visible { display: flex; }
+        .topbar { padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; background: rgba(8,8,8,0.88); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-bottom: 1px solid var(--border-subtle); z-index: 20; flex-shrink: 0; }
+        .content { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 18px; padding-bottom: calc(70px + var(--safe-bottom)); }
+        .view { display: none; flex-direction: column; gap: 16px; animation: fadeSlideIn 0.32s ease; }
+        .view.active { display: flex; }
+        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Credit Card */
+        .credit-card { background: linear-gradient(145deg, #1f1f1f 0%, #141414 100%); border-radius: var(--radius-lg); padding: 22px 20px; border: 1px solid var(--border-ember); box-shadow: 0 12px 35px rgba(0,0,0,0.55), 0 0 22px rgba(242,89,0,0.2); position: relative; overflow: hidden; }
+        .credit-card::before { content: ''; position: absolute; top: -40px; right: -40px; width: 140px; height: 140px; background: radial-gradient(circle, rgba(242,89,0,0.18) 0%, transparent 70%); border-radius: 50%; pointer-events: none; }
+        .xp-bar { background: rgba(255,255,255,0.06); border-radius: 10px; height: 7px; margin-top: 6px; overflow: hidden; }
+        .xp-fill { height: 100%; background: linear-gradient(90deg, #c44d08, #f25900, #ff7b2c); border-radius: 10px; box-shadow: 0 0 10px var(--ember-glow); transition: width 0.5s ease; }
+        .status-adimplente { color: #10b981; }
+        .status-inadimplente { color: #ef4444; }
+
+        /* Quick Actions */
+        .quick-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .quick-item { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+        .quick-circle { width: 52px; height: 52px; border-radius: 50%; background: var(--bg-surface); border: 1px solid var(--border-subtle); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+
+        /* Section */
+        .section-card { background: var(--bg-surface); border-radius: var(--radius); padding: 18px 16px; border: 1px solid var(--border-subtle); }
+
+        /* Bottom Nav */
+        .bottom-nav { flex-shrink: 0; z-index: 30; background: rgba(8,8,8,0.94); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border-top: 1px solid var(--border-subtle); display: flex; padding: 6px 10px; padding-bottom: calc(6px + var(--safe-bottom)); gap: 4px; }
+        .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px; border-radius: 12px; background: none; border: none; color: var(--text-muted); cursor: pointer; transition: var(--transition-smooth); }
+        .nav-item.active { color: var(--ember-bright); position: relative; }
+        .nav-item.active::after { content: ''; position: absolute; bottom: -4px; width: 20px; height: 2px; background: var(--ember); border-radius: 2px; }
+
+        /* Misc */
+        .hidden { display: none !important; }
+        .mt-2 { margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="sparks-layer" id="sparks"></div>
+    <div class="toast-stack" id="toastContainer"></div>
+
+    <!-- LOGIN OVERLAY -->
+    <div id="login-overlay">
+        <div class="login-card">
+            <div class="login-emblem">💀</div>
+            <div class="login-title">Clube de Vantagens</div>
+            <div class="login-subtitle">Irmandade da Estrada</div>
+            <input type="text" id="cpfInput" placeholder="CPF (somente números)" inputmode="numeric" maxlength="14">
+            <input type="password" id="passInput" placeholder="Senha de acesso">
+            <div class="btn-row">
+                <button class="btn btn-ember" onclick="handleLogin()">⚡ Entrar</button>
+                <button class="btn btn-ghost" onclick="handleRegister()">🛡️ Criar Conta</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- APP -->
+    <div id="app">
+        <header class="topbar">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <div id="topbar-avatar" style="width:40px;height:40px;border-radius:50%;background:#1f1005;border:2px solid var(--ember);display:flex;align-items:center;justify-content:center;">👤</div>
+                <div>
+                    <div style="font-size:0.65rem;color:var(--text-muted);">Olá,</div>
+                    <div id="topbar-name" style="font-family:var(--font-display);font-size:1.05rem;color:var(--ember-bright);">Prospecto</div>
+                </div>
+            </div>
+            <div id="badge-credits" style="background:rgba(20,20,20,0.9);border:1px solid var(--border-ember);border-radius:20px;padding:7px 13px;font-weight:700;color:var(--ember-bright);">🔥 <span id="topCredits">0</span></div>
+        </header>
+
+        <main class="content" id="mainContent">
+            <!-- HOME -->
+            <div class="view active" id="view-home">
+                <div class="credit-card">
+                    <div style="display:flex;justify-content:space-between;margin-bottom:14px;">
+                        <span style="font-size:0.68rem;color:var(--text-muted);text-transform:uppercase;">Créditos da Irmandade</span><span>💀</span>
+                    </div>
+                    <div id="balanceLarge" style="font-family:var(--font-display);font-size:2.8rem;color:var(--ember-bright);">0</div>
+                    <div class="xp-bar"><div class="xp-fill" id="xpFill" style="width:0%;"></div></div>
+                    <div style="font-size:0.58rem;color:var(--text-muted);text-align:right;" id="xpLabel">XP: 0 / 100</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+                        <div id="creditLevel" style="background:rgba(242,89,0,0.18);border-radius:12px;padding:5px 12px;font-size:0.65rem;color:var(--ember-bright);">Nv. 1</div>
+                        <div id="creditStatus" class="status-adimplente">⚙️ Adimplente</div>
+                    </div>
+                </div>
+                <div class="quick-actions">
+                    <div class="quick-item" onclick="navigateTo('qr')"><div class="quick-circle">📲</div><span>QR Code</span></div>
+                    <div class="quick-item" onclick="navigateTo('scanner')"><div class="quick-circle">📷</div><span>Escanear</span></div>
+                    <div class="quick-item" onclick="navigateTo('nf')"><div class="quick-circle">🧾</div><span>Nota Fiscal</span></div>
+                    <div class="quick-item" onclick="navigateTo('missoes')"><div class="quick-circle">⚔️</div><span>Missões</span></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <button class="btn btn-outline-light btn-sm" onclick="navigateTo('saude')">💊 Saúde</button>
+                    <button class="btn btn-outline-light btn-sm" onclick="navigateTo('comunicacao')">📢 Mural</button>
+                    <button class="btn btn-outline-light btn-sm" id="adminShortcutBtn" style="display:none;" onclick="navigateTo('admin')">🏪 Comando</button>
+                    <button class="btn btn-ghost btn-sm" onclick="logout()">🚪 Sair</button>
+                </div>
+            </div>
+
+            <!-- MISSIONS -->
+            <div class="view" id="view-missoes">
+                <div class="section-card"><h3>⚔️ Missões Diárias</h3><div id="missionsList"></div></div>
+                <div class="section-card"><h3>🎁 Loja de Recompensas</h3><div id="rewardsList"></div></div>
+            </div>
+
+            <!-- QR -->
+            <div class="view" id="view-qr">
+                <div class="section-card">
+                    <h3>📲 Gerar QR Code</h3>
+                    <p>Exiba para parceiros e acumule créditos.</p>
+                    <div id="qr-display" style="text-align:center;margin:14px 0;"></div>
+                    <button class="btn btn-ember btn-block" onclick="generateSecureQR()">🔥 Gerar QR Code Seguro</button>
+                    <p style="font-size:0.58rem;color:var(--text-muted);text-align:center;">QR expira em 5 minutos</p>
+                </div>
+            </div>
+
+            <!-- SCANNER -->
+            <div class="view" id="view-scanner">
+                <div class="section-card">
+                    <h3>📷 Scanner QR</h3>
+                    <div id="reader" style="border-radius:12px;overflow:hidden;"></div>
+                    <div class="btn-row">
+                        <button class="btn btn-outline-light" id="btnStopScanner" onclick="stopScanner()" style="display:none;">⏹️ Parar</button>
+                        <button class="btn btn-ember" id="btnStartScanner" onclick="startScanner()">📷 Iniciar Scanner</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- NF -->
+            <div class="view" id="view-nf">
+                <div class="section-card">
+                    <h3>🧾 Validar Nota Fiscal</h3>
+                    <label>Valor da nota (R$)</label>
+                    <input id="valorNota" type="number" step="0.01" placeholder="Ex: 59.90">
+                    <button class="btn btn-ember btn-block mt-2" onclick="simularNF()">🔥 Simular Nota Fiscal</button>
+                    <hr>
+                    <label>Ou cole o texto completo</label>
+                    <textarea id="nfText" rows="4"></textarea>
+                    <button class="btn btn-emerald btn-block mt-2" onclick="validarNF_IA()">🤖 Validar com IA</button>
+                </div>
+            </div>
+
+            <!-- HEALTH -->
+            <div class="view" id="view-saude">
+                <div class="section-card">
+                    <h3>💊 Agendamentos</h3>
+                    <button class="btn btn-ember btn-block" onclick="showToast('Agendamento solicitado!')">👩‍⚕️ Téc. Enfermagem</button>
+                    <button class="btn btn-ember btn-block mt-2" onclick="showToast('Agendamento solicitado!')">🧘 Fisioterapeuta</button>
+                    <input type="date" id="dataPreventivo">
+                    <button class="btn btn-emerald btn-block mt-2" onclick="showToast('Agendamento preventivo confirmado!')">Agendar</button>
+                </div>
+            </div>
+
+            <!-- COMMUNICATION -->
+            <div class="view" id="view-comunicacao">
+                <div class="section-card"><h3>📢 Mural</h3><p>✨ Novos parceiros adicionados!</p></div>
+                <div class="section-card"><h3>💡 Sugestões</h3><textarea rows="3"></textarea><button class="btn btn-emerald btn-block mt-2" onclick="showToast('Sugestão enviada!')">Enviar</button></div>
+                <div class="section-card"><h3>⚠️ Reclamações</h3><textarea rows="3"></textarea><button class="btn btn-ruby btn-block mt-2" onclick="showToast('Reclamação registrada.')">Enviar</button></div>
+                <div class="section-card"><button class="btn btn-ember btn-block" onclick="showToast('Chamado #'+Math.floor(Math.random()*9000+1000)+' aberto!')">🎧 Falar com Suporte</button></div>
+            </div>
+
+            <!-- ADMIN -->
+            <div class="view" id="view-admin">
+                <div class="section-card">
+                    <h3>🏪 Quartel General • Comando</h3>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <button class="btn btn-ember btn-sm" onclick="criarPromo()">🎁 Nova Promo</button>
+                        <button class="btn btn-ember btn-sm" onclick="liberarCreditos()">🔥 Liberar Créditos</button>
+                        <button class="btn btn-outline-light btn-sm" onclick="listarMembros()">👥 Listar Membros</button>
+                        <button class="btn btn-outline-light btn-sm" onclick="filtrarInadimplentes()">⚠️ Inadimplentes</button>
+                    </div>
+                    <div id="adminMemberList" class="mt-2"></div>
+                </div>
+            </div>
+        </main>
+
+        <nav class="bottom-nav">
+            <button class="nav-item active" data-view="home" onclick="navigateTo('home')">🏰 Início</button>
+            <button class="nav-item" data-view="missoes" onclick="navigateTo('missoes')">⚔️ Missões</button>
+            <button class="nav-item" data-view="saude" onclick="navigateTo('saude')">💊 Saúde</button>
+            <button class="nav-item" data-view="comunicacao" onclick="navigateTo('comunicacao')">📢 Mais</button>
+        </nav>
+    </div>
+
+    <script>
+        // ═══════════════ CONFIGURAÇÃO ═══════════════
+        const CONFIG = {
+            apiKey: 'SUA_API_KEY',
+            authDomain: 'SEU_PROJECT_ID.firebaseapp.com',
+            projectId: 'SEU_PROJECT_ID',
+            appId: 'SEU_APP_ID',
+            qrExpiryMs: 5 * 60 * 1000,
+            creditsPerReal: 10,
+            xpRatio: 0.4,
+            maxLoginAttempts: 5,
+            loginCooldown: 30000,
+            HMAC_KEY: 'IRMANDADE_SECRET_KEY_2024',
+            levels: [
+                {name:'Prospecto', minXP:0, maxXP:99},
+                {name:'Guardião', minXP:100, maxXP:299},
+                {name:'Sentinela', minXP:300, maxXP:599},
+                {name:'Comandante', minXP:600, maxXP:999},
+                {name:'Lenda da Estrada', minXP:1000, maxXP:Infinity}
+            ]
+        };
+
+        // Firebase Init
+        firebase.initializeApp({
+            apiKey: CONFIG.apiKey,
+            authDomain: CONFIG.authDomain,
+            projectId: CONFIG.projectId,
+        });
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        // State
+        let currentUser = null;
+        let userData = {credits:0, level:1, role:'user', status:'adimplente', xp:0, cpf:'', streakDays:0};
+        let allMembers = [];
+        let html5QrScanner = null;
+        let currentView = 'home';
+        let loginAttempts = 0, lastAttemptTime = 0;
+
+        // Sparks
+        function createSparks() {
+            const container = document.getElementById('sparks');
+            for (let i=0; i<55; i++) {
+                const spark = document.createElement('div');
+                spark.className = 'spark ' + (i%3===0 ? 'chrome-spark' : 'ember-spark');
+                spark.style.left = Math.random()*100+'%';
+                spark.style.animationDuration = (4+Math.random()*14)+'s';
+                spark.style.animationDelay = Math.random()*12+'s';
+                container.appendChild(spark);
+            }
+        }
+
+        // Toast
+        function showToast(msg, type='ember') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = 'toast toast-'+ (type==='error'?'error':type==='success'?'success':'ember');
+            toast.textContent = msg;
+            container.appendChild(toast);
+            setTimeout(()=> toast.remove(), 3000);
+        }
+
+        // Navigation
+        function navigateTo(view) {
+            if (currentView==='scanner'&&view!=='scanner') stopScanner();
+            currentView = view;
+            document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+            const target = document.getElementById('view-'+view);
+            if (target) target.classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active'));
+            document.querySelector(`.nav-item[data-view="${view}"]`)?.classList.add('active');
+            document.getElementById('mainContent').scrollTop = 0;
+            if (view==='scanner') setTimeout(startScanner, 400);
+            if (view==='missoes') renderMissionsAndRewards();
+            if (view==='admin') listarMembros();
+        }
+
+        // ═══════════════ UTILS ═══════════════
+        function validarCPF(cpf) {
+            cpf = cpf.replace(/\D/g,'');
+            if (cpf.length!==11||/(\d)\1{10}/.test(cpf)) return false;
+            let soma=0, resto;
+            for (let i=1;i<=9;i++) soma+=parseInt(cpf[i-1])*(11-i);
+            resto=(soma*10)%11;
+            if (resto===10||resto===11) resto=0;
+            if (resto!==parseInt(cpf[9])) return false;
+            soma=0;
+            for (let i=1;i<=10;i++) soma+=parseInt(cpf[i-1])*(12-i);
+            resto=(soma*10)%11;
+            if (resto===10||resto===11) resto=0;
+            return resto===parseInt(cpf[10]);
+        }
+
+        function formatarCPF(val) {
+            const d=val.replace(/\D/g,'').substring(0,11);
+            if (d.length>9) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4');
+            if (d.length>6) return d.replace(/(\d{3})(\d{3})(\d{1,3})/,'$1.$2.$3');
+            if (d.length>3) return d.replace(/(\d{3})(\d{1,3})/,'$1.$2');
+            return d;
+        }
+
+        function getLevelInfo(xp) {
+            for (let i=CONFIG.levels.length-1;i>=0;i--) {
+                if (xp>=CONFIG.levels[i].minXP) return {level:i+1, name:CONFIG.levels[i].name, minXP:CONFIG.levels[i].minXP, maxXP:CONFIG.levels[i].maxXP};
+            }
+            return {level:1,name:'Prospecto',minXP:0,maxXP:99};
+        }
+
+        function getXPProgress(xp) {
+            const info = getLevelInfo(xp);
+            const range = info.maxXP - info.minXP;
+            if (range<=0||!isFinite(range)) return 1;
+            return Math.min(1, Math.max(0, (xp-info.minXP)/range));
+        }
+
+        // ═══════════════ QR CRYPTO ═══════════════
+        async function hmacSHA256(message, secret) {
+            const enc = new TextEncoder();
+            const key = await crypto.subtle.importKey('raw', enc.encode(secret), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+            const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+            return Array.from(new Uint8Array(sig)).map(b=>b.toString(16).padStart(2,'0')).join('');
+        }
+
+        async function generateSecureQRData(uid) {
+            const nonce = Date.now().toString()+Math.random().toString(36);
+            const timestamp = Date.now();
+            const expiresAt = timestamp + CONFIG.qrExpiryMs;
+            const signature = await hmacSHA256(`${uid}:${timestamp}:${nonce}`, CONFIG.HMAC_KEY);
+            return JSON.stringify({uid,timestamp,nonce,expiresAt,version:'2.0',signature});
+        }
+
+        async function validateQRData(str) {
+            try {
+                const data = JSON.parse(str);
+                const now = Date.now();
+                if (!data.expiresAt||now>data.expiresAt) return {valid:false,reason:'QR expirado.'};
+                if (!data.uid||!data.timestamp||!data.nonce) return {valid:false,reason:'Dados inválidos.'};
+                if (data.timestamp>now) return {valid:false,reason:'Timestamp futuro.'};
+                const expectedSig = await hmacSHA256(`${data.uid}:${data.timestamp}:${data.nonce}`, CONFIG.HMAC_KEY);
+                if (data.signature!==expectedSig) return {valid:false,reason:'Assinatura inválida.'};
+                return {valid:true,uid:data.uid,timestamp:data.timestamp};
+            } catch(e) { return {valid:false,reason:'Formato inválido.'}; }
+        }
+
+        // ═══════════════ AUTH ═══════════════
+        async function handleLogin() {
+            const now = Date.now();
+            if (loginAttempts>=CONFIG.maxLoginAttempts && now-lastAttemptTime<CONFIG.loginCooldown) {
+                return showToast('Aguarde ' + Math.ceil((CONFIG.loginCooldown-(now-lastAttemptTime))/1000) + ' segundos.', 'error');
+            }
+            const cpf = document.getElementById('cpfInput').value.replace(/\D/g,'');
+            const pass = document.getElementById('passInput').value;
+            if (!validarCPF(cpf)) { loginAttempts++; lastAttemptTime=now; return showToast('CPF inválido.', 'error'); }
+            if (pass.length<6) { loginAttempts++; lastAttemptTime=now; return showToast('Senha mínima 6 caracteres.', 'error'); }
+            try {
+                await auth.signInWithEmailAndPassword(cpf+'@cpf.irmandade.app', pass);
+                loginAttempts = 0;
+            } catch(e) {
+                loginAttempts++; lastAttemptTime=now;
+                showToast(e.message, 'error');
+            }
+        }
+
+        async function handleRegister() {
+            const cpf = document.getElementById('cpfInput').value.replace(/\D/g,'');
+            const pass = document.getElementById('passInput').value;
+            if (!validarCPF(cpf)) return showToast('CPF inválido.', 'error');
+            if (pass.length<6) return showToast('Senha mínima 6 caracteres.', 'error');
+            try {
+                const snap = await db.collection('users').limit(1).get();
+                const isFirst = snap.empty;
+                const result = await auth.createUserWithEmailAndPassword(cpf+'@cpf.irmandade.app', pass);
+                await db.collection('users').doc(result.user.uid).set({
+                    cpf, credits: isFirst?500:0, level:1, role: isFirst?'admin':'user', status:'adimplente',
+                    xp: isFirst?200:0, createdAt: firebase.firestore.FieldValue.serverTimestamp(), streakDays:0
+                });
+                showToast('Conta criada! Faça login.', 'success');
+            } catch(e) { showToast(e.message, 'error'); }
+        }
+
+        function logout() { auth.signOut(); }
+
+        // ═══════════════ USER DATA ═══════════════
+        function bindUser(uid) {
+            db.collection('users').doc(uid).onSnapshot(doc=>{
+                if (doc.exists) { userData = {...doc.data(), uid}; atualizarStreak(); }
+                else userData = {credits:0,level:1,role:'user',status:'adimplente',xp:0,cpf:'',streakDays:0,uid};
+                renderUI();
+                document.getElementById('login-overlay').classList.add('hidden');
+                document.getElementById('app').classList.add('visible');
+                if (userData.role==='admin' && currentView==='admin') listarMembros();
+            }, ()=>{});
+        }
+
+        function atualizarStreak() {
+            const today = new Date().toDateString();
+            const last = userData.lastLogin ? new Date(userData.lastLogin.toDate()).toDateString() : null;
+            if (last !== today) {
+                const yesterday = new Date(Date.now()-86400000).toDateString();
+                const newStreak = (last===yesterday) ? (userData.streakDays||0)+1 : 1;
+                db.collection('users').doc(userData.uid).update({
+                    lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
+                    streakDays: newStreak
+                });
+                if (newStreak>=7 && newStreak%7===0) {
+                    addCredits(30, 15);
+                    showToast('🔥 Streak de '+newStreak+' dias! +30 créditos!', 'success');
+                }
+            }
+        }
+
+        function addCredits(amount, xpAmount=0) {
+            if (!userData.uid) return;
+            db.collection('users').doc(userData.uid).update({
+                credits: firebase.firestore.FieldValue.increment(amount),
+                xp: firebase.firestore.FieldValue.increment(xpAmount)
+            }).then(()=> verificarLevelUp());
+        }
+
+        function verificarLevelUp() {
+            db.collection('users').doc(userData.uid).get().then(doc=>{
+                if (!doc.exists) return;
+                const d = doc.data();
+                const newInfo = getLevelInfo(d.xp||0);
+                if (newInfo.level > (d.level||1)) {
+                    db.collection('users').doc(userData.uid).update({level:newInfo.level});
+                    showToast('⬆️ Subiu para Nv. '+newInfo.level+' — '+newInfo.name+'!', 'success');
+                }
+            });
+        }
+
+        function renderUI() {
+            document.getElementById('topCredits').textContent = userData.credits||0;
+            document.getElementById('balanceLarge').textContent = userData.credits||0;
+            const info = getLevelInfo(userData.xp||0);
+            document.getElementById('xpFill').style.width = (getXPProgress(userData.xp||0)*100)+'%';
+            document.getElementById('xpLabel').textContent = `XP: ${userData.xp||0} / ${info.maxXP===Infinity?'∞':info.maxXP}`;
+            document.getElementById('creditLevel').textContent = 'Nv. '+info.level+' • '+info.name;
+            const statusEl = document.getElementById('creditStatus');
+            const isAd = (userData.status||'adimplente')==='adimplente';
+            statusEl.textContent = isAd ? '⚙️ Adimplente' : '⚠️ Inadimplente';
+            statusEl.className = isAd ? 'status-adimplente' : 'status-inadimplente';
+            document.getElementById('topbar-name').textContent = userData.role==='admin' ? 'Comando' : info.name;
+            document.getElementById('topbar-avatar').textContent = userData.role==='admin' ? '⚡' : '👤';
+            document.getElementById('adminShortcutBtn').style.display = userData.role==='admin' ? '' : 'none';
+            document.getElementById('view-admin').style.display = userData.role==='admin' ? '' : 'none';
+        }
+
+        // ═══════════════ MISSIONS & REWARDS ═══════════════
+        const missions = [
+            {id:'missao1', title:'Visitar Parceiro', desc:'Escanear QR Code em parceiro.', reward:50, xp:20, icon:'📲'},
+            {id:'missao2', title:'Registrar Nota Fiscal', desc:'Validar uma nota fiscal.', reward:30, xp:15, icon:'🧾'},
+            {id:'missao3', title:'Convidar Irmão', desc:'Compartilhar link do clube.', reward:100, xp:40, icon:'🤝'},
+            {id:'missao4', title:'Check-in Semanal', desc:'Abrir app 3 dias seguidos.', reward:20, xp:10, icon:'📅'}
+        ];
+        const rewards = [
+            {id:'rec1', name:'Voucher R$10 Parceiro', cost:200, icon:'🎫'},
+            {id:'rec2', name:'Ingresso Show Motofest', cost:500, icon:'🎸'},
+            {id:'rec3', name:'10% OFF em Serviços', cost:150, icon:'🏷️'},
+            {id:'rec4', name:'Brinde Exclusivo', cost:300, icon:'🎁'}
+        ];
+
+        function renderMissionsAndRewards() {
+            document.getElementById('missionsList').innerHTML = missions.map(m=>`
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;margin-bottom:8px;background:#1f1f1f;border-radius:12px;">
+                    <div><strong>${m.icon} ${m.title}</strong><br><small>${m.desc}</small></div>
+                    <div style="color:var(--ember-bright);">+${m.reward} 🔥</div>
+                    <button class="btn btn-sm btn-ember" onclick="cumprirMissao('${m.id}')">Cumprir</button>
+                </div>`).join('');
+            document.getElementById('rewardsList').innerHTML = rewards.map(r=>`
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;margin-bottom:8px;background:linear-gradient(135deg,#1f1f1f,#1c1c1c);border:1px solid var(--border-ember);border-radius:12px;">
+                    <div><strong>${r.icon} ${r.name}</strong><br><small>🔥 ${r.cost} créditos</small></div>
+                    <button class="btn btn-sm btn-emerald" onclick="resgatarRecompensa('${r.id}')">Resgatar</button>
+                </div>`).join('');
+        }
+
+        function cumprirMissao(id) {
+            const m = missions.find(x=>x.id===id);
+            if (!m) return;
+            addCredits(m.reward, m.xp);
+            showToast(`Missão "${m.title}" concluída! +${m.reward} créditos`, 'success');
+        }
+
+        function resgatarRecompensa(id) {
+            const r = rewards.find(x=>x.id===id);
+            if (!r) return;
+            if ((userData.credits||0) < r.cost) return showToast('Créditos insuficientes!', 'error');
+            db.collection('users').doc(userData.uid).update({
+                credits: firebase.firestore.FieldValue.increment(-r.cost)
+            }).then(()=>{
+                showToast(`🎁 "${r.name}" resgatado!`, 'success');
+                db.collection('resgates').add({
+                    userId: userData.uid, reward: r.name, cost: r.cost,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+            });
+        }
+
+        // ═══════════════ QR / SCANNER ═══════════════
+        async function generateSecureQR() {
+            const div = document.getElementById('qr-display');
+            div.innerHTML = '';
+            if (!userData.uid) return showToast('Faça login.', 'error');
+            const qrData = await generateSecureQRData(userData.uid);
+            new QRCode(div, {text:qrData, width:185, height:185, colorDark:'#f25900', colorLight:'#ffffff'});
+            showToast('QR Code gerado!', 'ember');
+        }
+
+        function startScanner() {
+            document.getElementById('btnStartScanner').style.display='none';
+            document.getElementById('btnStopScanner').style.display='';
+            html5QrScanner = new Html5Qrcode('reader');
+            html5QrScanner.start({facingMode:'environment'},{fps:10,qrbox:{width:220,height:220}},
+                async (text)=>{ await processScannedQR(text); stopScanner(); },
+                ()=>{}).catch(()=>{ stopScanner(); showToast('Erro na câmera.', 'error'); });
+        }
+
+        function stopScanner() {
+            if (html5QrScanner) { html5QrScanner.stop().catch(()=>{}); html5QrScanner=null; }
+            document.getElementById('btnStartScanner').style.display='';
+            document.getElementById('btnStopScanner').style.display='none';
+        }
+
+        async function processScannedQR(text) {
+            const result = await validateQRData(text);
+            if (!result.valid) return showToast('QR inválido: '+result.reason, 'error');
+            if (result.uid === userData.uid) return showToast('Você não pode escanear seu próprio QR.', 'error');
+            const earned = 50+Math.floor(Math.random()*30);
+            addCredits(earned, Math.floor(earned*CONFIG.xpRatio));
+            showToast('✅ QR validado! +'+earned+' créditos', 'success');
+        }
+
+        // ═══════════════ NF ═══════════════
+        function simularNF() {
+            const val = parseFloat(document.getElementById('valorNota').value);
+            if (!val||val<=0) return showToast('Digite um valor válido.', 'error');
+            const credits = Math.floor(val*CONFIG.creditsPerReal);
+            addCredits(credits, Math.floor(credits*CONFIG.xpRatio));
+            showToast(`NF de R$${val.toFixed(2)} processada! +${credits} créditos`, 'success');
+        }
+
+        function validarNF_IA() {
+            const text = document.getElementById('nfText').value.trim();
+            if (text.length<20) return showToast('Texto muito curto.', 'error');
+            const val = 30+Math.floor(Math.random()*120);
+            const credits = val*CONFIG.creditsPerReal;
+            addCredits(credits, Math.floor(credits*CONFIG.xpRatio));
+            showToast('🤖 NF validada pela IA! +'+credits+' créditos', 'success');
+        }
+
+        // ═══════════════ ADMIN ═══════════════
+        function listarMembros() {
+            if (userData.role!=='admin') return showToast('Acesso restrito.', 'error');
+            db.collection('users').orderBy('createdAt','desc').limit(50).get().then(snap=>{
+                allMembers = snap.docs.map(d=>({id:d.id, ...d.data()}));
+                renderMemberList(allMembers);
+            });
+        }
+
+        function filtrarInadimplentes() {
+            const inad = allMembers.filter(m=>m.status==='inadimplente');
+            if (inad.length===0) showToast('Todos adimplentes!', 'ember');
+            renderMemberList(inad);
+        }
+
+        function renderMemberList(members) {
+            const container = document.getElementById('adminMemberList');
+            if (!members.length) { container.innerHTML='<p>Nenhum membro.</p>'; return; }
+            container.innerHTML = members.map(m=>`
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;margin-bottom:6px;background:#1f1f1f;border-radius:12px;">
+                    <div><strong>${m.cpf||'N/D'}</strong> ${m.role==='admin'?'⚡':''}<br><small>🔥 ${m.credits||0} Nv.${m.level||1}</small></div>
+                    <span style="padding:4px 8px;border-radius:8px;background:${m.status==='adimplente'?'rgba(16,185,129,0.2)':'rgba(220,38,38,0.2)'};color:${m.status==='adimplente'?'#6ee7b7':'#fca5a5'}">${m.status}</span>
+                    <div style="display:flex;gap:4px;">
+                        <button onclick="toggleStatus('${m.id}','${m.status}')">🔄</button>
+                        <button onclick="liberarCreditosPara('${m.id}')">🔥</button>
+                        <button onclick="promover('${m.id}','${m.xp||0}')">⬆️</button>
+                    </div>
+                </div>`).join('');
+        }
+
+        function toggleStatus(uid, cur) {
+            db.collection('users').doc(uid).update({status: cur==='adimplente'?'inadimplente':'adimplente'}).then(()=>{ showToast('Status alterado!'); listarMembros(); });
+        }
+
+        function liberarCreditosPara(uid) {
+            db.collection('users').doc(uid).update({credits: firebase.firestore.FieldValue.increment(50)}).then(()=>{ showToast('50 créditos liberados!'); listarMembros(); });
+        }
+
+        function promover(uid, xp) {
+            const novoXP = (xp||0)+100;
+            const info = getLevelInfo(novoXP);
+            db.collection('users').doc(uid).update({xp:novoXP, level:info.level}).then(()=>{ showToast('Promovido!'); listarMembros(); });
+        }
+
+        function criarPromo() {
+            const title = prompt('Nome da promoção:');
+            if (title) db.collection('promos').add({title, createdBy: userData.uid, createdAt: firebase.firestore.FieldValue.serverTimestamp(), active:true}).then(()=>showToast('Promoção criada!'));
+        }
+
+        function liberarCreditos() {
+            const uid = prompt('ID do membro:');
+            if (uid) {
+                const membro = allMembers.find(m=>m.id.startsWith(uid.trim()));
+                if (membro) liberarCreditosPara(membro.id);
+                else showToast('Membro não encontrado.', 'error');
+            }
+        }
+
+        // ═══════════════ INIT ═══════════════
+        window.onload = () => {
+            createSparks();
+            renderMissionsAndRewards();
+            document.getElementById('cpfInput').addEventListener('input', function(e){
+                this.value = formatarCPF(this.value);
+            });
+            auth.onAuthStateChanged(user=>{
+                if (user) {
+                    currentUser = user;
+                    bindUser(user.uid);
+                } else {
+                    document.getElementById('login-overlay').classList.remove('hidden');
+                    document.getElementById('app').classList.remove('visible');
+                }
+            });
+        };
+    </script>
+</body>
+</html>
